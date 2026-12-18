@@ -1,0 +1,1414 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gabriel's Horn — Studio HD Builder</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Three.js r128 + OrbitControls (global script build) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    input[type="number"] {
+      user-select: text;
+      -webkit-user-select: text;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #050a10;
+      color: #e2e8f0;
+    }
+
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 0;
+      background:
+        radial-gradient(circle at 38% 45%, rgba(16, 48, 62, 0.55) 0%, rgba(7, 16, 24, 0.92) 48%, #03060a 100%);
+    }
+
+    /* Subtle studio vignette for depth */
+    #vignette {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 1;
+      background: radial-gradient(circle at 50% 50%, transparent 55%, rgba(2, 5, 9, 0.65) 100%);
+    }
+
+    .glass-panel {
+      background: rgba(7, 14, 22, 0.78);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border: 1px solid rgba(45, 212, 191, 0.16);
+      box-shadow:
+        0 24px 60px rgba(0, 0, 0, 0.68),
+        inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    }
+
+    .hud-scroll::-webkit-scrollbar {
+      width: 5px;
+    }
+    .hud-scroll::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.35);
+      border-radius: 9999px;
+    }
+    .hud-scroll::-webkit-scrollbar-thumb {
+      background: rgba(45, 212, 191, 0.35);
+      border-radius: 9999px;
+    }
+    .hud-scroll::-webkit-scrollbar-thumb:hover {
+      background: rgba(45, 212, 191, 0.65);
+    }
+
+    /* Custom Precision Sliders */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 5px;
+      border-radius: 999px;
+      background: rgba(30, 41, 59, 0.95);
+      outline: none;
+      cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #2dd4bf;
+      border: 2px solid #050a10;
+      box-shadow: 0 0 14px rgba(45, 212, 191, 0.85);
+      transition: transform 0.15s ease, background-color 0.15s ease;
+    }
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.18);
+      background: #5eead4;
+    }
+    input[type="range"].amber-slider::-webkit-slider-thumb {
+      background: #fbbf24;
+      box-shadow: 0 0 14px rgba(251, 191, 36, 0.9);
+    }
+    input[type="range"].amber-slider::-webkit-slider-thumb:hover {
+      background: #fde68a;
+    }
+  </style>
+</head>
+<body class="font-sans antialiased">
+
+  <!-- Full-Viewport Studio 3D WebGL Canvas -->
+  <div id="canvas-container"></div>
+  <div id="vignette"></div>
+
+  <!-- Top-Left Studio Title Badge -->
+  <header class="fixed top-4 left-4 z-20 max-w-[calc(100vw-11rem)] sm:max-w-md pointer-events-auto">
+    <div class="glass-panel rounded-2xl px-4 py-3 sm:px-5 sm:py-3.5">
+      <div class="flex items-center gap-2">
+        <span class="inline-flex h-2.5 w-2.5 rounded-full bg-teal-400 shadow-[0_0_12px_#2dd4bf]"></span>
+        <span class="text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.18em] text-teal-300">
+          Studio HD • Solid of Revolution
+        </span>
+      </div>
+      <h1 class="mt-0.5 text-base sm:text-xl font-extrabold tracking-tight text-white">
+        Gabriel’s Horn Builder
+      </h1>
+      <p class="mt-0.5 text-[11px] text-slate-300">
+        Construct <span class="font-mono text-teal-300 font-semibold">y = 1/x</span> on <span class="font-mono text-amber-300">[a, b]</span> and revolve 360° with real-time calculus telemetry.
+      </p>
+    </div>
+  </header>
+
+  <!-- Top-Right Presenter Mode Toggle -->
+  <button
+    id="btn-presenter-mode"
+    aria-label="Toggle Presenter Mode"
+    class="fixed top-4 right-4 z-30 glass-panel hover:bg-slate-800/80 active:scale-95 transition-all rounded-xl px-3.5 py-2.5 text-slate-100 flex items-center gap-2 text-xs font-semibold shadow-lg"
+  >
+    <svg id="icon-eye-off" class="w-4 h-4 text-teal-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+      <path stroke-linecap="round" stroke-linejoin="round" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21" />
+    </svg>
+    <svg id="icon-eye-on" class="w-4 h-4 text-teal-400 hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+      <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+      <path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+    </svg>
+    <span id="label-presenter-mode">Presenter Mode</span>
+  </button>
+
+  <!-- Right-Side Collapsible Glassmorphism Sidebar -->
+  <aside
+    id="side-panel"
+    class="fixed top-20 right-4 bottom-20 z-20 w-[calc(100vw-2rem)] sm:w-[425px] glass-panel rounded-2xl flex flex-col overflow-hidden transition-all duration-300 ease-out"
+  >
+    <!-- 4-Step Pills Header -->
+    <div class="px-4 pt-3.5 pb-3 border-b border-slate-800/90 bg-slate-950/60 space-y-2.5">
+      <div class="flex items-center justify-between text-[11px]">
+        <span class="font-bold uppercase tracking-wider text-teal-400">4-Step Guided Build</span>
+        <span id="step-counter" class="font-mono text-slate-400">Step 1 of 4</span>
+      </div>
+      <div class="grid grid-cols-4 gap-1.5">
+        <button data-step="1" class="step-pill px-2 py-1.5 rounded-lg text-[11px] font-bold bg-teal-500/25 text-teal-300 border border-teal-400/50 transition">
+          1. Curve
+        </button>
+        <button data-step="2" class="step-pill px-2 py-1.5 rounded-lg text-[11px] font-semibold bg-slate-900/80 text-slate-400 border border-slate-800 hover:text-white transition">
+          2. Domain
+        </button>
+        <button data-step="3" class="step-pill px-2 py-1.5 rounded-lg text-[11px] font-semibold bg-slate-900/80 text-slate-400 border border-slate-800 hover:text-white transition">
+          3. Revolve
+        </button>
+        <button data-step="4" class="step-pill px-2 py-1.5 rounded-lg text-[11px] font-semibold bg-slate-900/80 text-slate-400 border border-slate-800 hover:text-white transition">
+          4. Extend
+        </button>
+      </div>
+    </div>
+
+    <!-- Scrollable Controls & Telemetry -->
+    <div class="hud-scroll overflow-y-auto p-4 space-y-4 flex-1">
+
+      <!-- Active Step Card -->
+      <section class="rounded-xl bg-slate-900/75 border border-slate-800/90 p-3.5 space-y-3">
+
+        <!-- STEP 1: Plot y = 1/x -->
+        <div id="step-content-1" class="step-content space-y-2.5">
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded bg-teal-500/20 text-teal-300 font-mono text-[10px] font-bold">STEP 1</span>
+            <h2 class="text-sm font-bold text-white">Plot the Curve y = 1/x</h2>
+          </div>
+          <p class="text-xs text-slate-300 leading-relaxed">
+            Begin in the <span class="font-mono text-white">XY plane</span> with the hyperbola
+            <span class="font-mono text-teal-300 font-semibold">y = 1/x</span>. As <span class="font-mono text-white">x</span> grows, the height decays toward zero without ever touching the X-axis.
+          </p>
+          <div class="rounded-lg bg-slate-950/80 border border-slate-800 p-2.5 text-[11px] font-mono text-slate-300 flex items-center justify-between">
+            <span>Active curve:</span>
+            <span id="step1-range-label" class="text-teal-300 font-bold">y = 1/x, x ∈ [1.0, 10.0]</span>
+          </div>
+        </div>
+
+        <!-- STEP 2: Set Domain [a, b] -->
+        <div id="step-content-2" class="step-content hidden space-y-3">
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded bg-teal-500/20 text-teal-300 font-mono text-[10px] font-bold">STEP 2</span>
+            <h2 class="text-sm font-bold text-white">Set Domain [a, b]</h2>
+          </div>
+          <p class="text-xs text-slate-300 leading-relaxed">
+            Adjust lower bound <span class="font-mono text-teal-300">a</span> and upper bound <span class="font-mono text-amber-300">b</span>. The translucent teal region under <span class="font-mono text-teal-300">y = 1/x</span> revolves to form the solid.
+          </p>
+
+          <!-- Lower Bound a -->
+          <div class="space-y-1">
+            <div class="flex items-center justify-between text-xs gap-2">
+              <label for="slider-a" class="font-medium text-slate-200">Lower Bound <span class="font-mono text-teal-300">a</span></label>
+              <input id="input-a" type="number" min="0.2" max="5.0" step="0.1" value="1.0" class="w-16 px-1.5 py-0.5 rounded bg-slate-950 border border-slate-700 text-teal-300 font-mono text-xs font-bold text-right focus:outline-none focus:border-teal-400" />
+            </div>
+            <input id="slider-a" type="range" min="0.2" max="5.0" step="0.1" value="1.0" />
+          </div>
+
+          <!-- Warning Badge when a < 1 -->
+          <div id="warning-a" class="hidden rounded-lg bg-rose-950/60 border border-rose-500/50 p-2.5 text-[11px] text-rose-200 leading-snug">
+            <strong class="text-rose-400">Improper Integral Warning (a &lt; 1):</strong> As x → 0⁺, <span class="font-mono">1/x → ∞</span> and even the volume integral <span class="font-mono">π∫(1/x²)dx</span> diverges!
+          </div>
+
+          <!-- Upper Bound b (Step 2) -->
+          <div class="space-y-1">
+            <div class="flex items-center justify-between text-xs gap-2">
+              <label for="slider-b-step2" class="font-medium text-slate-200">Upper Bound <span class="font-mono text-amber-300">b</span></label>
+              <input id="input-b-step2" type="number" min="1.0" max="150.0" step="0.1" value="10.0" class="w-16 px-1.5 py-0.5 rounded bg-slate-950 border border-slate-700 text-amber-300 font-mono text-xs font-bold text-right focus:outline-none focus:border-amber-400" />
+            </div>
+            <input id="slider-b-step2" class="amber-slider" type="range" min="1.0" max="150.0" step="0.1" value="10.0" />
+          </div>
+        </div>
+
+        <!-- STEP 3: Revolve 0°–360° -->
+        <div id="step-content-3" class="step-content hidden space-y-3">
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-mono text-[10px] font-bold">STEP 3</span>
+            <h2 class="text-sm font-bold text-white">Revolve 0°–360° Around X-Axis</h2>
+          </div>
+          <p class="text-xs text-slate-300 leading-relaxed">
+            Sweep the curve smoothly around the X-axis. The glowing <span class="text-amber-300 font-semibold">amber leading edge</span> traces the surface while the <span class="text-cyan-300 font-semibold">cyan tail ring</span> marks <span class="font-mono">x = b</span>.
+          </p>
+
+          <div class="space-y-1">
+            <div class="flex items-center justify-between text-xs">
+              <label for="slider-angle" class="font-medium text-slate-200">Revolution Angle <span class="font-mono text-amber-300">θ</span></label>
+              <span id="label-angle-ctrl" class="font-mono font-bold text-amber-300">0°</span>
+            </div>
+            <input id="slider-angle" class="amber-slider" type="range" min="0" max="360" step="1" value="0" />
+          </div>
+
+          <button
+            id="btn-animate-spin"
+            class="w-full py-2 px-3 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-[0_0_20px_rgba(245,158,11,0.3)] transition flex items-center justify-center gap-2"
+          >
+            <svg id="icon-spin-play" class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20">
+              <path d="M6.3 2.841A1.5 1.5 0 004 4.11V15.89a1.5 1.5 0 002.3 1.269l9.344-5.89a1.5 1.5 0 000-2.538L6.3 2.84z" />
+            </svg>
+            <svg id="icon-spin-pause" class="w-3.5 h-3.5 hidden" fill="currentColor" viewBox="0 0 20 20">
+              <path d="M5.75 3a.75.75 0 00-.75.75v12.5c0 .414.336.75.75.75h1.5a.75.75 0 00.75-.75V3.75A.75.75 0 007.25 3h-1.5zM12.75 3a.75.75 0 00-.75.75v12.5c0 .414.336.75.75.75h1.5a.75.75 0 00.75-.75V3.75a.75.75 0 00-.75-.75h-1.5z" />
+            </svg>
+            <span id="label-animate-spin">Animate 360°</span>
+          </button>
+        </div>
+
+        <!-- STEP 4: Extend Toward Infinity -->
+        <div id="step-content-4" class="step-content hidden space-y-3">
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded bg-teal-500/20 text-teal-300 font-mono text-[10px] font-bold">STEP 4</span>
+            <h2 class="text-sm font-bold text-white">Extend to ∞ (b ≤ 150)</h2>
+          </div>
+          <p class="text-xs text-slate-300 leading-relaxed">
+            Push <span class="font-mono text-amber-300">b → ∞</span> and watch <strong>Volume</strong> flatten toward its asymptote while <strong>Surface Area</strong> keeps diverging upward!
+          </p>
+
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-xs gap-2">
+              <label for="slider-b-step4" class="font-medium text-slate-200">Length <span class="font-mono text-amber-300">b</span></label>
+              <input id="input-b-step4" type="number" min="1.0" max="150.0" step="0.1" value="10.0" class="w-16 px-1.5 py-0.5 rounded bg-slate-950 border border-slate-700 text-amber-300 font-mono text-xs font-bold text-right focus:outline-none focus:border-amber-400" />
+            </div>
+            <input id="slider-b-step4" class="amber-slider" type="range" min="1.0" max="150.0" step="0.1" value="10.0" />
+          </div>
+
+          <div class="grid grid-cols-7 gap-1">
+            <button data-b="1" class="milestone-btn py-1.5 rounded-lg font-mono text-[10px] font-semibold bg-slate-800 hover:bg-teal-500/25 hover:text-teal-300 border border-slate-700 transition">1</button>
+            <button data-b="5" class="milestone-btn py-1.5 rounded-lg font-mono text-[10px] font-semibold bg-slate-800 hover:bg-teal-500/25 hover:text-teal-300 border border-slate-700 transition">5</button>
+            <button data-b="10" class="milestone-btn py-1.5 rounded-lg font-mono text-[10px] font-semibold bg-slate-800 hover:bg-teal-500/25 hover:text-teal-300 border border-slate-700 transition">10</button>
+            <button data-b="25" class="milestone-btn py-1.5 rounded-lg font-mono text-[10px] font-semibold bg-slate-800 hover:bg-teal-500/25 hover:text-teal-300 border border-slate-700 transition">25</button>
+            <button data-b="50" class="milestone-btn py-1.5 rounded-lg font-mono text-[10px] font-semibold bg-slate-800 hover:bg-teal-500/25 hover:text-teal-300 border border-slate-700 transition">50</button>
+            <button data-b="100" class="milestone-btn py-1.5 rounded-lg font-mono text-[10px] font-semibold bg-slate-800 hover:bg-teal-500/25 hover:text-teal-300 border border-slate-700 transition">100</button>
+            <button data-b="150" class="milestone-btn py-1.5 rounded-lg font-mono text-[10px] font-semibold bg-slate-800 hover:bg-teal-500/25 hover:text-teal-300 border border-slate-700 transition">150</button>
+          </div>
+
+          <button
+            id="btn-extend-sweep"
+            class="w-full py-2 px-3 rounded-xl text-xs font-bold bg-teal-500 hover:bg-teal-400 text-slate-950 shadow-[0_0_20px_rgba(45,212,191,0.3)] transition"
+          >
+            Auto-Sweep b → 150
+          </button>
+        </div>
+
+        <!-- Step Navigation -->
+        <div class="flex items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
+          <button
+            id="btn-prev-step"
+            class="flex-1 py-2 px-3 rounded-lg text-xs font-semibold bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700 disabled:opacity-40 disabled:cursor-not-allowed transition"
+          >
+            ← Previous
+          </button>
+          <button
+            id="btn-next-step"
+            class="flex-1 py-2 px-3 rounded-lg text-xs font-bold bg-teal-500/20 hover:bg-teal-500/30 text-teal-300 border border-teal-500/40 disabled:opacity-40 disabled:cursor-not-allowed transition"
+          >
+            Next Step →
+          </button>
+        </div>
+      </section>
+
+      <!-- Live HD Telemetry Dashboard -->
+      <section class="rounded-xl bg-slate-950/75 border border-slate-800/90 p-3.5 space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 class="text-[11px] font-bold uppercase tracking-wider text-slate-300">Live HD Telemetry</h3>
+          <span class="font-mono text-[10px] text-teal-400 flex items-center gap-1">
+            <span class="w-1.5 h-1.5 rounded-full bg-teal-400 animate-pulse"></span> REAL-TIME
+          </span>
+        </div>
+
+        <!-- Compact Geometry Readouts -->
+        <div class="grid grid-cols-3 gap-2 text-center font-mono">
+          <div class="rounded-lg bg-slate-900/90 border border-slate-800 p-2">
+            <div class="text-[9px] text-slate-400 uppercase">Mouth (1/a)</div>
+            <div id="dash-rmouth" class="text-xs font-bold text-teal-200 mt-0.5">1.0000</div>
+          </div>
+          <div class="rounded-lg bg-slate-900/90 border border-slate-800 p-2">
+            <div class="text-[9px] text-slate-400 uppercase">Tail (1/b)</div>
+            <div id="dash-rtail" class="text-xs font-bold text-cyan-300 mt-0.5">0.1000</div>
+          </div>
+          <div class="rounded-lg bg-slate-900/90 border border-slate-800 p-2">
+            <div class="text-[9px] text-slate-400 uppercase">Exact b</div>
+            <div id="dash-b" class="text-xs font-bold text-amber-300 mt-0.5">10.0</div>
+          </div>
+        </div>
+
+        <!-- Volume Card with Live π-Capacity Progress Bar -->
+        <div class="rounded-xl bg-teal-950/30 border border-teal-500/30 p-3 space-y-2">
+          <div class="flex items-center justify-between text-[10px]">
+            <span class="font-bold uppercase tracking-wider text-teal-300">Volume V(a, b)</span>
+            <span class="font-mono text-teal-200">π(1/a − 1/b)</span>
+          </div>
+          <div class="flex items-baseline justify-between">
+            <span id="dash-vol" class="font-mono text-lg font-extrabold text-white">2.82743</span>
+            <span id="dash-vol-note" class="text-[10px] font-mono text-teal-300">gap π/b = 0.31416</span>
+          </div>
+          <!-- π-Capacity Bar -->
+          <div class="space-y-1">
+            <div class="relative w-full h-2.5 rounded-full bg-slate-900 border border-teal-500/30 overflow-hidden">
+              <div id="vol-progress-bar" class="h-full bg-gradient-to-r from-teal-500 to-emerald-300 transition-all duration-75" style="width: 90%"></div>
+            </div>
+            <div class="flex justify-between font-mono text-[9px] text-slate-400">
+              <span id="vol-pct-label">90.0% of limit</span>
+              <span id="vol-limit-label">π ≈ 3.14159</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Surface Area Card -->
+        <div class="rounded-xl bg-amber-950/30 border border-amber-500/30 p-3 space-y-1">
+          <div class="flex items-center justify-between text-[10px]">
+            <span class="font-bold uppercase tracking-wider text-amber-300">Surface Area S(a, b)</span>
+            <span class="font-mono text-amber-200">Adaptive Simpson’s</span>
+          </div>
+          <div class="flex items-baseline justify-between">
+            <span id="dash-area" class="font-mono text-lg font-extrabold text-white">14.6967</span>
+            <span class="text-[10px] font-mono text-amber-300">diverges → ∞</span>
+          </div>
+        </div>
+
+        <!-- Real-Time Convergence vs. Divergence Mini-Chart -->
+        <div class="rounded-xl bg-slate-900/80 border border-slate-800 p-2.5 space-y-1.5">
+          <div class="flex items-center justify-between text-[10px]">
+            <span class="font-bold uppercase tracking-wider text-slate-300">Asymptotic Mini-Chart</span>
+            <span class="font-mono text-[9px] flex items-center gap-2">
+              <span class="text-teal-300">● V(x)</span>
+              <span class="text-amber-300">● S(x)</span>
+            </span>
+          </div>
+          <canvas id="telemetry-chart" class="w-full h-28 block rounded-lg bg-slate-950/80"></canvas>
+        </div>
+
+        <!-- Visual Toggles -->
+        <div class="grid grid-cols-3 gap-1.5 pt-1">
+          <button
+            id="btn-toggle-disks"
+            class="px-2 py-2 rounded-xl text-[10px] font-semibold bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 transition flex items-center justify-center gap-1"
+          >
+            <span id="dot-disks" class="w-1.5 h-1.5 rounded-full bg-slate-500"></span>
+            Disks
+          </button>
+          <button
+            id="btn-toggle-wire"
+            class="px-2 py-2 rounded-xl text-[10px] font-semibold bg-teal-500/20 border border-teal-500/40 text-teal-300 transition flex items-center justify-center gap-1"
+          >
+            <span id="dot-wire" class="w-1.5 h-1.5 rounded-full bg-teal-400"></span>
+            Wireframe
+          </button>
+          <button
+            id="btn-toggle-autorotate"
+            class="px-2 py-2 rounded-xl text-[10px] font-semibold bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 transition flex items-center justify-center gap-1"
+          >
+            <span id="dot-autorotate" class="w-1.5 h-1.5 rounded-full bg-slate-500"></span>
+            Auto-Orbit
+          </button>
+        </div>
+      </section>
+    </div>
+  </aside>
+
+  <!-- Bottom Camera Presets Toolbar -->
+  <nav aria-label="Camera Presets" class="fixed bottom-4 left-4 right-4 sm:right-auto z-20 flex justify-center sm:justify-start">
+    <div class="glass-panel rounded-2xl p-1.5 flex flex-wrap items-center justify-center gap-1">
+      <button data-cam="profile" class="cam-btn px-3 py-2 rounded-xl text-xs font-semibold bg-teal-500/25 text-teal-300 border border-teal-400/50 transition">
+        2D Profile
+      </button>
+      <button data-cam="iso" class="cam-btn px-3 py-2 rounded-xl text-xs font-medium text-slate-300 hover:bg-slate-800/80 border border-transparent transition">
+        3D Perspective
+      </button>
+      <button data-cam="throat" class="cam-btn px-3 py-2 rounded-xl text-xs font-medium text-slate-300 hover:bg-slate-800/80 border border-transparent transition">
+        Look Down Throat
+      </button>
+      <button id="btn-track-tip" class="px-3 py-2 rounded-xl text-xs font-medium text-cyan-300 hover:bg-cyan-500/15 border border-transparent transition flex items-center gap-1.5">
+        <span id="dot-track-tip" class="w-1.5 h-1.5 rounded-full bg-slate-500"></span>
+        Track Tip
+      </button>
+      <button id="btn-reset-view" class="px-3 py-2 rounded-xl text-xs font-semibold text-amber-300 hover:bg-amber-500/15 border border-amber-500/30 transition">
+        Reset View
+      </button>
+    </div>
+  </nav>
+
+  <script>
+    window.addEventListener('DOMContentLoaded', () => {
+      // ==========================================
+      // 1. STATE
+      // ==========================================
+      const state = {
+        step: 1,
+        a: 1.0,
+        b: 10.0,
+        angleDeg: 0,
+        isSpinning: false,
+        isExtending: false,
+        showDisks: false,
+        showWireframe: true,
+        autoRotate: false,
+        trackTip: false,
+        presenterMode: false,
+      };
+
+      // ==========================================
+      // 2. THREE.JS HD STUDIO RENDERER & PMREM ENV
+      // ==========================================
+      const container = document.getElementById('canvas-container');
+      const scene = new THREE.Scene();
+      scene.fog = new THREE.FogExp2(0x050a10, 0.0052);
+
+      const camera = new THREE.PerspectiveCamera(
+        42,
+        Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight),
+        0.04,
+        1100
+      );
+      camera.position.set(5.6, 0.7, 13.5);
+
+      const renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        alpha: true,
+        powerPreference: 'high-performance',
+      });
+      renderer.setSize(container.clientWidth, container.clientHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.outputEncoding = THREE.sRGBEncoding;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.28;
+      container.appendChild(renderer.domElement);
+
+      // Procedural HDR-like Studio Environment via PMREMGenerator
+      function createStudioEnvironment() {
+        const pmrem = new THREE.PMREMGenerator(renderer);
+        pmrem.compileEquirectangularShader();
+
+        const envScene = new THREE.Scene();
+        envScene.background = new THREE.Color(0x06101a);
+
+        // Warm amber softbox
+        const warmBox = new THREE.Mesh(
+          new THREE.PlaneGeometry(18, 10),
+          new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 1.8, 0.9), side: THREE.DoubleSide })
+        );
+        warmBox.position.set(14, 12, 10);
+        warmBox.lookAt(0, 0, 0);
+        envScene.add(warmBox);
+
+        // Cool cyan rim softbox
+        const cyanBox = new THREE.Mesh(
+          new THREE.PlaneGeometry(22, 8),
+          new THREE.MeshBasicMaterial({ color: new THREE.Color(0.6, 2.2, 2.6), side: THREE.DoubleSide })
+        );
+        cyanBox.position.set(-14, 8, -12);
+        cyanBox.lookAt(0, 0, 0);
+        envScene.add(cyanBox);
+
+        // Overhead teal studio strip
+        const topStrip = new THREE.Mesh(
+          new THREE.PlaneGeometry(36, 4),
+          new THREE.MeshBasicMaterial({ color: new THREE.Color(0.8, 1.8, 1.7), side: THREE.DoubleSide })
+        );
+        topStrip.position.set(0, 18, 0);
+        topStrip.rotation.x = Math.PI / 2;
+        envScene.add(topStrip);
+
+        const envRT = pmrem.fromScene(envScene, 0.04);
+        scene.environment = envRT.texture;
+        pmrem.dispose();
+      }
+      createStudioEnvironment();
+
+      const controls = new THREE.OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.055;
+      controls.minDistance = 0.35;
+      controls.maxDistance = 340;
+      controls.autoRotate = state.autoRotate;
+      controls.autoRotateSpeed = 0.85;
+      controls.target.set(5.2, 0, 0);
+
+      // Studio Three-Point + Hemisphere Lighting
+      scene.add(new THREE.HemisphereLight(0x5eead4, 0x0a1622, 0.75));
+
+      const keyLight = new THREE.DirectionalLight(0xffdca8, 1.85);
+      keyLight.position.set(18, 22, 18);
+      scene.add(keyLight);
+
+      const rimLight = new THREE.DirectionalLight(0x38bdf8, 1.65);
+      rimLight.position.set(-16, 10, -18);
+      scene.add(rimLight);
+
+      const fillLight = new THREE.PointLight(0x2dd4bf, 1.4, 90);
+      fillLight.position.set(6, -3, 8);
+      scene.add(fillLight);
+
+      // Architectural Grid Floor with Distance Fade via Scene Fog
+      const gridHelper = new THREE.GridHelper(340, 170, 0x1e3f52, 0x0a1824);
+      gridHelper.position.set(75, -2.05, 0);
+      scene.add(gridHelper);
+
+      // ==========================================
+      // 3. CRISP 3D AXIS TUBES & TICK LABELS (UP TO 150)
+      // ==========================================
+      function makeTextSprite(text, color = '#94a3b8', scale = 0.55) {
+        const canvas = document.createElement('canvas');
+        canvas.width = 256;
+        canvas.height = 128;
+        const ctx = canvas.getContext('2d');
+        ctx.font = '700 44px "JetBrains Mono", monospace';
+        ctx.fillStyle = color;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(text, 128, 64);
+
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.minFilter = THREE.LinearFilter;
+        const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false });
+        const sprite = new THREE.Sprite(mat);
+        sprite.scale.set(scale * 2, scale, 1);
+        return sprite;
+      }
+
+      const axesGroup = new THREE.Group();
+      scene.add(axesGroup);
+
+      function addAxisTube(p1, p2, radius, color) {
+        const curve = new THREE.LineCurve3(p1, p2);
+        const geo = new THREE.TubeGeometry(curve, 1, radius, 8, false);
+        const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.72 });
+        axesGroup.add(new THREE.Mesh(geo, mat));
+      }
+
+      // 3D cylindrical axis tubes
+      addAxisTube(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(156, 0, 0), 0.016, 0x2dd4bf);
+      addAxisTube(new THREE.Vector3(0, -3.5, 0), new THREE.Vector3(0, 5.2, 0), 0.014, 0x94a3b8);
+      addAxisTube(new THREE.Vector3(0, 0, -3.5), new THREE.Vector3(0, 0, 3.5), 0.014, 0xfbbf24);
+
+      const xLbl = makeTextSprite('X → ∞', '#2dd4bf', 0.65);
+      xLbl.position.set(158, 0.25, 0);
+      axesGroup.add(xLbl);
+
+      const yLbl = makeTextSprite('Y (1/x)', '#cbd5e1', 0.58);
+      yLbl.position.set(0, 5.65, 0);
+      axesGroup.add(yLbl);
+
+      const zLbl = makeTextSprite('Z', '#fbbf24', 0.5);
+      zLbl.position.set(0, 0.2, 3.85);
+      axesGroup.add(zLbl);
+
+      const tickMat = new THREE.LineBasicMaterial({ color: 0x334155, transparent: true, opacity: 0.85 });
+      for (let x = 1; x <= 150; x++) {
+        const isMajor = x === 1 || x % 10 === 0;
+        const h = isMajor ? 0.16 : 0.05;
+        axesGroup.add(new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints([
+            new THREE.Vector3(x, -h, 0),
+            new THREE.Vector3(x, h, 0),
+          ]),
+          tickMat
+        ));
+        if (isMajor) {
+          const num = makeTextSprite(String(x), '#64748b', 0.42);
+          num.position.set(x, -0.45, 0);
+          axesGroup.add(num);
+        }
+      }
+
+      // ==========================================
+      // 4. SHARED PBR MATERIALS & DISPOSABLE GROUPS
+      // ==========================================
+      const builderGroup = new THREE.Group();
+      scene.add(builderGroup);
+
+      const disksGroup = new THREE.Group();
+      scene.add(disksGroup);
+
+      // Iridescent clearcoat PBR glass-teal shell
+      const shellMaterial = new THREE.MeshPhysicalMaterial({
+        color: 0x14b8a6,
+        emissive: 0x0b4f54,
+        emissiveIntensity: 0.22,
+        metalness: 0.28,
+        roughness: 0.12,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.06,
+        reflectivity: 0.95,
+        transparent: true,
+        opacity: 0.56,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+
+      const wireMaterial = new THREE.MeshBasicMaterial({
+        color: 0x5eead4,
+        wireframe: true,
+        transparent: true,
+        opacity: 0.18,
+      });
+
+      const shadedAreaMaterial = new THREE.MeshBasicMaterial({
+        color: 0x2dd4bf,
+        transparent: true,
+        opacity: 0.20,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+
+      const baseCurveMaterial = new THREE.MeshStandardMaterial({
+        color: 0x2dd4bf,
+        emissive: 0x14b8a6,
+        emissiveIntensity: 0.9,
+        roughness: 0.18,
+        metalness: 0.35,
+      });
+
+      const leadingEdgeMaterial = new THREE.MeshStandardMaterial({
+        color: 0xfbbf24,
+        emissive: 0xf59e0b,
+        emissiveIntensity: 1.15,
+        roughness: 0.18,
+        metalness: 0.25,
+      });
+
+      const mouthRingMaterial = new THREE.MeshBasicMaterial({
+        color: 0x2dd4bf,
+        transparent: true,
+        opacity: 0.95,
+      });
+
+      const tailRingMaterial = new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.95,
+      });
+
+      const diskMaterial = new THREE.MeshBasicMaterial({
+        color: 0xfbbf24,
+        transparent: true,
+        opacity: 0.22,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+
+      const diskRingMaterial = new THREE.MeshBasicMaterial({
+        color: 0xfbbf24,
+        transparent: true,
+        opacity: 0.85,
+      });
+
+      // Zero-leak recursive disposal helper
+      function clearGroup(group) {
+        while (group.children.length > 0) {
+          const child = group.children[0];
+          group.remove(child);
+          if (child.geometry) child.geometry.dispose();
+        }
+      }
+
+      function visualRadius(x) {
+        if (!Number.isFinite(x) || x <= 0) return 5.0;
+        return Math.min(5.0, 1 / x);
+      }
+
+      function createCurvePoints(a, b, angleRad = 0, segments = 140) {
+        const pts = [];
+        const cosA = Math.cos(angleRad);
+        const sinA = Math.sin(angleRad);
+        for (let i = 0; i <= segments; i++) {
+          const u = Math.pow(i / segments, 1.35);
+          const x = a + (b - a) * u;
+          const r = visualRadius(x);
+          pts.push(new THREE.Vector3(x, r * cosA, r * sinA));
+        }
+        return pts;
+      }
+
+      function createShadedAreaGeometry(a, b, segments = 110) {
+        const shape = new THREE.Shape();
+        shape.moveTo(a, 0);
+        for (let i = 0; i <= segments; i++) {
+          const u = Math.pow(i / segments, 1.3);
+          const x = a + (b - a) * u;
+          shape.lineTo(x, visualRadius(x));
+        }
+        shape.lineTo(b, 0);
+        shape.closePath();
+        return new THREE.ShapeGeometry(shape);
+      }
+
+      // High-tessellation parametric surface with analytical outward vertex normals
+      function createSweptSurfaceGeometry(a, b, maxAngleRad, axialSegs, radialSegs) {
+        const geo = new THREE.BufferGeometry();
+        const verts = [];
+        const norms = [];
+        const indices = [];
+        const effRadialSegs = Math.max(2, Math.round((maxAngleRad / (Math.PI * 2)) * radialSegs));
+
+        for (let i = 0; i <= axialSegs; i++) {
+          const u = Math.pow(i / axialSegs, 1.32);
+          const x = a + (b - a) * u;
+          const r = visualRadius(x);
+          // Analytical outward normal of F(x, y, z) = sqrt(y^2+z^2) - 1/x
+          const nx = 1 / (x * x);
+          const len = Math.hypot(nx, 1);
+
+          for (let j = 0; j <= effRadialSegs; j++) {
+            const theta = (j / effRadialSegs) * maxAngleRad;
+            const c = Math.cos(theta);
+            const s = Math.sin(theta);
+            verts.push(x, r * c, r * s);
+            norms.push(nx / len, c / len, s / len);
+          }
+        }
+
+        const stride = effRadialSegs + 1;
+        for (let i = 0; i < axialSegs; i++) {
+          for (let j = 0; j < effRadialSegs; j++) {
+            const p0 = i * stride + j;
+            const p1 = (i + 1) * stride + j;
+            const p2 = (i + 1) * stride + (j + 1);
+            const p3 = i * stride + (j + 1);
+            indices.push(p0, p1, p3, p1, p2, p3);
+          }
+        }
+
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+        geo.setAttribute('normal', new THREE.Float32BufferAttribute(norms, 3));
+        geo.setIndex(indices);
+        return geo;
+      }
+
+      // ==========================================
+      // 5. REBUILD 3D SCENE GEOMETRY
+      // ==========================================
+      function rebuildSceneGeometry() {
+        clearGroup(builderGroup);
+        clearGroup(disksGroup);
+
+        const { step, a, b, angleDeg, showWireframe, showDisks } = state;
+        const maxAngleRad = (angleDeg * Math.PI) / 180;
+        const tubeRadius = 0.036;
+
+        // Clean degenerate handling when b <= a (render glowing ring at x = a, V = 0, S = 0)
+        if (b - a < 0.001) {
+          const rMouth = visualRadius(a);
+          const ringGeo = new THREE.TorusGeometry(rMouth, 0.032, 16, 72);
+          ringGeo.rotateY(Math.PI / 2);
+          const mouthRing = new THREE.Mesh(ringGeo, mouthRingMaterial);
+          mouthRing.position.set(a, 0, 0);
+          builderGroup.add(mouthRing);
+
+          disksGroup.visible = true;
+          const diskGeo = new THREE.CircleGeometry(rMouth, 64);
+          diskGeo.rotateY(Math.PI / 2);
+          const disk = new THREE.Mesh(diskGeo, diskMaterial);
+          disk.position.set(a, 0, 0);
+          disksGroup.add(disk);
+          return;
+        }
+
+        // Base 2D hyperbolic curve y = 1/x
+        const basePts = createCurvePoints(a, b, 0, 140);
+        const baseCurve = new THREE.CatmullRomCurve3(basePts);
+        const baseCurveMesh = new THREE.Mesh(
+          new THREE.TubeGeometry(baseCurve, 140, tubeRadius, 10, false),
+          baseCurveMaterial
+        );
+        builderGroup.add(baseCurveMesh);
+
+        // Shaded area under curve in Step 2 or when un-revolved
+        if (step === 2 || angleDeg < 1) {
+          const areaGeo = createShadedAreaGeometry(a, b, 110);
+          builderGroup.add(new THREE.Mesh(areaGeo, shadedAreaMaterial));
+        }
+
+        // Swept 3D solid of revolution
+        if (angleDeg > 0.5) {
+          const axialSegs = b > 60 ? 180 : 120;
+          const sweptGeo = createSweptSurfaceGeometry(a, b, maxAngleRad, axialSegs, 72);
+          builderGroup.add(new THREE.Mesh(sweptGeo, shellMaterial));
+
+          if (showWireframe) {
+            builderGroup.add(new THREE.Mesh(sweptGeo, wireMaterial));
+          }
+
+          // Glowing amber leading edge
+          const leadPts = createCurvePoints(a, b, maxAngleRad, 140);
+          const leadCurve = new THREE.CatmullRomCurve3(leadPts);
+          const leadMesh = new THREE.Mesh(
+            new THREE.TubeGeometry(leadCurve, 140, tubeRadius * 1.15, 10, false),
+            leadingEdgeMaterial
+          );
+          builderGroup.add(leadMesh);
+
+          // Glowing cyan mouth ring at x = a
+          const rMouth = visualRadius(a);
+          const mouthGeo = new THREE.TorusGeometry(rMouth, 0.025, 14, 72, maxAngleRad);
+          mouthGeo.rotateY(Math.PI / 2);
+          mouthGeo.rotateX(-Math.PI / 2);
+          const mouthArc = new THREE.Mesh(mouthGeo, mouthRingMaterial);
+          mouthArc.position.set(a, 0, 0);
+          builderGroup.add(mouthArc);
+
+          // Glowing cyan tail ring at x = b
+          const rTail = visualRadius(b);
+          const tailGeo = new THREE.TorusGeometry(rTail, Math.max(0.012, rTail * 0.06), 12, 56, maxAngleRad);
+          tailGeo.rotateY(Math.PI / 2);
+          tailGeo.rotateX(-Math.PI / 2);
+          const tailArc = new THREE.Mesh(tailGeo, tailRingMaterial);
+          tailArc.position.set(b, 0, 0);
+          builderGroup.add(tailArc);
+        }
+
+        // Optional Cross-Section Disks
+        disksGroup.visible = showDisks;
+        if (showDisks) {
+          const count = Math.min(16, Math.max(4, Math.floor((b - a) / 4)));
+          for (let i = 0; i <= count; i++) {
+            const x = a + ((b - a) * i) / count;
+            const r = visualRadius(x);
+            const diskGeo = new THREE.CircleGeometry(r, 56);
+            diskGeo.rotateY(Math.PI / 2);
+            const disk = new THREE.Mesh(diskGeo, diskMaterial);
+            disk.position.set(x, 0, 0);
+            disksGroup.add(disk);
+
+            const ringGeo = new THREE.TorusGeometry(r, Math.max(0.01, r * 0.018), 10, 56);
+            ringGeo.rotateY(Math.PI / 2);
+            const ring = new THREE.Mesh(ringGeo, diskRingMaterial);
+            ring.position.set(x, 0, 0);
+            disksGroup.add(ring);
+          }
+        }
+      }
+
+      // ==========================================
+      // 6. CALCULUS ENGINE & LIVE MINI-CHART
+      // ==========================================
+      function computeSurfaceArea(a, b) {
+        if (!Number.isFinite(a) || !Number.isFinite(b) || b <= a || a <= 0) return 0;
+        let n = Math.max(800, Math.min(6000, Math.ceil((b - a) * 40)));
+        if (n % 2 !== 0) n += 1;
+        const h = (b - a) / n;
+        const f = (x) => {
+          const inv = 1 / x;
+          return inv * Math.sqrt(1 + inv * inv * inv * inv);
+        };
+        let sum = f(a) + f(b);
+        for (let i = 1; i < n; i++) {
+          sum += (i % 2 === 0 ? 2 : 4) * f(a + i * h);
+        }
+        const res = 2 * Math.PI * (h / 3) * sum;
+        return Number.isFinite(res) ? res : 0;
+      }
+
+      const chartCanvas = document.getElementById('telemetry-chart');
+      const chartCtx = chartCanvas.getContext('2d');
+
+      function drawMiniChart() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const rect = chartCanvas.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) return;
+
+        const targetW = Math.round(rect.width * dpr);
+        const targetH = Math.round(rect.height * dpr);
+        if (chartCanvas.width !== targetW || chartCanvas.height !== targetH) {
+          chartCanvas.width = targetW;
+          chartCanvas.height = targetH;
+        }
+
+        const w = chartCanvas.width;
+        const h = chartCanvas.height;
+        chartCtx.clearRect(0, 0, w, h);
+
+        const padL = 24 * dpr;
+        const padR = 10 * dpr;
+        const padT = 10 * dpr;
+        const padB = 16 * dpr;
+        const plotW = w - padL - padR;
+        const plotH = h - padT - padB;
+
+        const a = state.a;
+        const b = Math.max(state.b, a + 0.5);
+        const vLimit = Math.PI / a;
+        const currentArea = state.b > state.a ? computeSurfaceArea(a, state.b) : 0;
+        const yMax = Math.max(vLimit * 1.35, currentArea * 1.12, 6);
+
+        const mapX = (x) => padL + ((x - a) / (b - a)) * plotW;
+        const mapY = (val) => padT + plotH - (val / yMax) * plotH;
+
+        // Axes
+        chartCtx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+        chartCtx.lineWidth = 1 * dpr;
+        chartCtx.beginPath();
+        chartCtx.moveTo(padL, padT);
+        chartCtx.lineTo(padL, padT + plotH);
+        chartCtx.lineTo(padL + plotW, padT + plotH);
+        chartCtx.stroke();
+
+        // Horizontal dashed asymptote at y = pi / a (y = pi when a = 1)
+        const yAsym = mapY(vLimit);
+        chartCtx.save();
+        chartCtx.setLineDash([4 * dpr, 4 * dpr]);
+        chartCtx.strokeStyle = 'rgba(45, 212, 191, 0.7)';
+        chartCtx.beginPath();
+        chartCtx.moveTo(padL, yAsym);
+        chartCtx.lineTo(padL + plotW, yAsym);
+        chartCtx.stroke();
+        chartCtx.restore();
+
+        chartCtx.fillStyle = '#2dd4bf';
+        chartCtx.font = `700 ${8.5 * dpr}px "JetBrains Mono", monospace`;
+        chartCtx.fillText(Math.abs(a - 1) < 0.01 ? 'π' : `${vLimit.toFixed(1)}`, 3 * dpr, yAsym + 3 * dpr);
+
+        const samples = 70;
+        const step = (b - a) / samples;
+        const integrand = (x) => {
+          const inv = 1 / x;
+          return inv * Math.sqrt(1 + inv * inv * inv * inv);
+        };
+
+        // Surface Area S(x) (Amber)
+        chartCtx.strokeStyle = '#fbbf24';
+        chartCtx.lineWidth = 2 * dpr;
+        chartCtx.beginPath();
+        let accArea = 0;
+        for (let i = 0; i <= samples; i++) {
+          const x = a + i * step;
+          if (i > 0) {
+            const xPrev = x - step;
+            const xMid = 0.5 * (xPrev + x);
+            accArea += 2 * Math.PI * (step / 6) * (integrand(xPrev) + 4 * integrand(xMid) + integrand(x));
+          }
+          const px = mapX(x);
+          const py = mapY(accArea);
+          if (i === 0) chartCtx.moveTo(px, py);
+          else chartCtx.lineTo(px, py);
+        }
+        chartCtx.stroke();
+
+        // Volume V(x) (Teal)
+        chartCtx.strokeStyle = '#2dd4bf';
+        chartCtx.lineWidth = 2.2 * dpr;
+        chartCtx.beginPath();
+        for (let i = 0; i <= samples; i++) {
+          const x = a + i * step;
+          const vol = Math.PI * (1 / a - 1 / x);
+          const px = mapX(x);
+          const py = mapY(vol);
+          if (i === 0) chartCtx.moveTo(px, py);
+          else chartCtx.lineTo(px, py);
+        }
+        chartCtx.stroke();
+
+        // X Labels
+        chartCtx.fillStyle = '#64748b';
+        chartCtx.font = `${8 * dpr}px "JetBrains Mono", monospace`;
+        chartCtx.fillText(`a=${a.toFixed(1)}`, padL, h - 4 * dpr);
+        chartCtx.fillText(`b=${state.b.toFixed(1)}`, padL + plotW - 34 * dpr, h - 4 * dpr);
+      }
+
+      function updateDashboard() {
+        const { a, b, angleDeg } = state;
+        const rMouth = a > 0 ? 1 / a : 0;
+        const rTail = b > 0 ? 1 / b : 0;
+        const vLimit = a > 0 ? Math.PI / a : 0;
+        const volume = b > a && a > 0 ? Math.PI * (1 / a - 1 / b) : 0;
+        const surfaceArea = computeSurfaceArea(a, b);
+        const pct = vLimit > 0 ? Math.min(100, (volume / vLimit) * 100) : 0;
+
+        document.getElementById('dash-rmouth').textContent = rMouth.toFixed(4);
+        document.getElementById('dash-rtail').textContent = rTail.toFixed(4);
+        document.getElementById('dash-b').textContent = b.toFixed(1);
+        document.getElementById('dash-vol').textContent = volume.toFixed(5);
+        document.getElementById('dash-area').textContent = surfaceArea.toFixed(4);
+
+        const volNote = document.getElementById('dash-vol-note');
+        const volLimitLabel = document.getElementById('vol-limit-label');
+        document.getElementById('vol-progress-bar').style.width = `${pct}%`;
+        document.getElementById('vol-pct-label').textContent = `${pct.toFixed(1)}% of limit`;
+
+        if (Math.abs(a - 1.0) < 0.01) {
+          volNote.textContent = `gap π/b = ${(Math.PI / b).toFixed(5)}`;
+          volNote.className = 'text-[10px] font-mono text-teal-300';
+          volLimitLabel.textContent = 'π ≈ 3.14159';
+        } else if (a < 1.0) {
+          volNote.textContent = `gap = ${(vLimit - volume).toFixed(4)}`;
+          volNote.className = 'text-[10px] font-mono text-rose-400';
+          volLimitLabel.textContent = `π/a ≈ ${vLimit.toFixed(2)} (spiking!)`;
+        } else {
+          volNote.textContent = `gap = ${(vLimit - volume).toFixed(4)}`;
+          volNote.className = 'text-[10px] font-mono text-teal-300';
+          volLimitLabel.textContent = `π/${a.toFixed(1)} ≈ ${vLimit.toFixed(2)}`;
+        }
+
+        document.getElementById('step1-range-label').textContent = `y = 1/x, x ∈ [${a.toFixed(1)}, ${b.toFixed(1)}]`;
+        document.getElementById('label-angle-ctrl').textContent = `${Math.round(angleDeg)}°`;
+
+        const inputA = document.getElementById('input-a');
+        const inputB2 = document.getElementById('input-b-step2');
+        const inputB4 = document.getElementById('input-b-step4');
+        if (document.activeElement !== inputA) inputA.value = a.toFixed(1);
+        if (document.activeElement !== inputB2) inputB2.value = b.toFixed(1);
+        if (document.activeElement !== inputB4) inputB4.value = b.toFixed(1);
+
+        document.getElementById('warning-a').classList.toggle('hidden', a >= 1.0);
+        drawMiniChart();
+      }
+
+      // ==========================================
+      // 7. CAMERA PRESETS & STEP NAVIGATION
+      // ==========================================
+      let cameraTween = null;
+
+      function tweenCamera(pos, target) {
+        cameraTween = {
+          startPos: camera.position.clone(),
+          endPos: pos.clone(),
+          startTarget: controls.target.clone(),
+          endTarget: target.clone(),
+          t: 0,
+        };
+      }
+
+      function applyCameraPreset(preset) {
+        state.trackTip = false;
+        document.getElementById('dot-track-tip').classList.replace('bg-cyan-400', 'bg-slate-500');
+
+        document.querySelectorAll('.cam-btn').forEach((btn) => {
+          const active = btn.dataset.cam === preset;
+          btn.classList.toggle('bg-teal-500/25', active);
+          btn.classList.toggle('text-teal-300', active);
+          btn.classList.toggle('border-teal-400/50', active);
+          btn.classList.toggle('text-slate-300', !active);
+          btn.classList.toggle('border-transparent', !active);
+        });
+
+        const midX = state.a + Math.max(0.5, state.b - state.a) * 0.42;
+        const dist = Math.max(10, Math.min(Math.max(10, state.b) * 1.15, 120));
+
+        if (preset === 'profile') {
+          tweenCamera(new THREE.Vector3(midX, 0.5, dist), new THREE.Vector3(midX, 0, 0));
+        } else if (preset === 'iso') {
+          tweenCamera(new THREE.Vector3(midX + dist * 0.14, Math.max(4.6, dist * 0.24), dist * 0.85), new THREE.Vector3(midX, 0, 0));
+        } else if (preset === 'throat') {
+          tweenCamera(new THREE.Vector3(state.a - 3.2, 0.12, 0.01), new THREE.Vector3(Math.max(state.b, state.a + 5), 0, 0));
+        }
+      }
+
+      function setStep(step) {
+        state.step = Math.max(1, Math.min(4, step));
+        document.getElementById('step-counter').textContent = `Step ${state.step} of 4`;
+
+        document.querySelectorAll('.step-pill').forEach((pill) => {
+          const s = parseInt(pill.dataset.step, 10);
+          const active = s === state.step;
+          pill.classList.toggle('bg-teal-500/25', active);
+          pill.classList.toggle('text-teal-300', active);
+          pill.classList.toggle('border-teal-400/50', active);
+          pill.classList.toggle('bg-slate-900/80', !active);
+          pill.classList.toggle('text-slate-400', !active);
+          pill.classList.toggle('border-slate-800', !active);
+        });
+
+        for (let i = 1; i <= 4; i++) {
+          document.getElementById(`step-content-${i}`).classList.toggle('hidden', i !== state.step);
+        }
+
+        document.getElementById('btn-prev-step').disabled = state.step === 1;
+        document.getElementById('btn-next-step').disabled = state.step === 4;
+
+        if (state.step === 1 || state.step === 2) {
+          applyCameraPreset('profile');
+        } else if (state.step === 3) {
+          applyCameraPreset('iso');
+        } else if (state.step === 4) {
+          if (state.angleDeg < 360) {
+            state.angleDeg = 360;
+            sliderAngle.value = 360;
+          }
+          applyCameraPreset('iso');
+        }
+
+        rebuildSceneGeometry();
+        updateDashboard();
+      }
+
+      // ==========================================
+      // 8. EVENT BINDINGS
+      // ==========================================
+      const sliderA = document.getElementById('slider-a');
+      const inputA = document.getElementById('input-a');
+      const sliderB2 = document.getElementById('slider-b-step2');
+      const sliderB4 = document.getElementById('slider-b-step4');
+      const inputB2 = document.getElementById('input-b-step2');
+      const inputB4 = document.getElementById('input-b-step4');
+      const sliderAngle = document.getElementById('slider-angle');
+
+      function setA(val) {
+        if (!Number.isFinite(val)) return;
+        state.a = Math.max(0.2, Math.min(5.0, val));
+        sliderA.value = state.a;
+        inputA.value = state.a.toFixed(1);
+        if (state.b < state.a) {
+          setB(state.a);
+          return;
+        }
+        rebuildSceneGeometry();
+        updateDashboard();
+      }
+
+      function setB(val) {
+        if (!Number.isFinite(val)) return;
+        state.b = Math.max(state.a, Math.min(150.0, val));
+        sliderB2.value = state.b;
+        sliderB4.value = state.b;
+        inputB2.value = state.b.toFixed(1);
+        inputB4.value = state.b.toFixed(1);
+        rebuildSceneGeometry();
+        updateDashboard();
+      }
+
+      sliderA.addEventListener('input', (e) => setA(parseFloat(e.target.value)));
+      inputA.addEventListener('change', (e) => setA(parseFloat(e.target.value)));
+      sliderB2.addEventListener('input', (e) => setB(parseFloat(e.target.value)));
+      sliderB4.addEventListener('input', (e) => setB(parseFloat(e.target.value)));
+      inputB2.addEventListener('change', (e) => setB(parseFloat(e.target.value)));
+      inputB4.addEventListener('change', (e) => setB(parseFloat(e.target.value)));
+
+      sliderAngle.addEventListener('input', (e) => {
+        state.isSpinning = false;
+        updateSpinButtonUI();
+        state.angleDeg = parseFloat(e.target.value);
+        rebuildSceneGeometry();
+        updateDashboard();
+      });
+
+      document.querySelectorAll('.step-pill').forEach((pill) => {
+        pill.addEventListener('click', () => setStep(parseInt(pill.dataset.step, 10)));
+      });
+      document.getElementById('btn-prev-step').addEventListener('click', () => setStep(state.step - 1));
+      document.getElementById('btn-next-step').addEventListener('click', () => setStep(state.step + 1));
+
+      function updateSpinButtonUI() {
+        document.getElementById('icon-spin-play').classList.toggle('hidden', state.isSpinning);
+        document.getElementById('icon-spin-pause').classList.toggle('hidden', !state.isSpinning);
+        document.getElementById('label-animate-spin').textContent = state.isSpinning ? 'Pause 360°' : 'Animate 360°';
+      }
+
+      document.getElementById('btn-animate-spin').addEventListener('click', () => {
+        if (!state.isSpinning && state.angleDeg >= 360) {
+          state.angleDeg = 0;
+          sliderAngle.value = 0;
+        }
+        state.isSpinning = !state.isSpinning;
+        updateSpinButtonUI();
+      });
+
+      const btnExtendSweep = document.getElementById('btn-extend-sweep');
+      function updateSweepButtonUI() {
+        btnExtendSweep.textContent = state.isExtending ? 'Pause Sweep' : 'Auto-Sweep b → 150';
+      }
+
+      document.querySelectorAll('.milestone-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.isExtending = false;
+          updateSweepButtonUI();
+          setB(parseFloat(btn.dataset.b));
+          applyCameraPreset('iso');
+        });
+      });
+
+      btnExtendSweep.addEventListener('click', () => {
+        if (!state.isExtending && state.b >= 149.5) {
+          setB(Math.max(1.0, state.a));
+        }
+        state.isExtending = !state.isExtending;
+        updateSweepButtonUI();
+      });
+
+      // Toggles
+      document.getElementById('btn-toggle-disks').addEventListener('click', () => {
+        state.showDisks = !state.showDisks;
+        const btn = document.getElementById('btn-toggle-disks');
+        const dot = document.getElementById('dot-disks');
+        btn.classList.toggle('bg-amber-500/20', state.showDisks);
+        btn.classList.toggle('border-amber-500/40', state.showDisks);
+        btn.classList.toggle('text-amber-300', state.showDisks);
+        btn.classList.toggle('bg-slate-900', !state.showDisks);
+        btn.classList.toggle('border-slate-700', !state.showDisks);
+        btn.classList.toggle('text-slate-300', !state.showDisks);
+        dot.classList.toggle('bg-amber-400', state.showDisks);
+        dot.classList.toggle('bg-slate-500', !state.showDisks);
+        rebuildSceneGeometry();
+      });
+
+      document.getElementById('btn-toggle-wire').addEventListener('click', () => {
+        state.showWireframe = !state.showWireframe;
+        const btn = document.getElementById('btn-toggle-wire');
+        const dot = document.getElementById('dot-wire');
+        btn.classList.toggle('bg-teal-500/20', state.showWireframe);
+        btn.classList.toggle('border-teal-500/40', state.showWireframe);
+        btn.classList.toggle('text-teal-300', state.showWireframe);
+        btn.classList.toggle('bg-slate-900', !state.showWireframe);
+        btn.classList.toggle('border-slate-700', !state.showWireframe);
+        btn.classList.toggle('text-slate-300', !state.showWireframe);
+        dot.classList.toggle('bg-teal-400', state.showWireframe);
+        dot.classList.toggle('bg-slate-500', !state.showWireframe);
+        rebuildSceneGeometry();
+      });
+
+      document.getElementById('btn-toggle-autorotate').addEventListener('click', () => {
+        state.autoRotate = !state.autoRotate;
+        controls.autoRotate = state.autoRotate;
+        const btn = document.getElementById('btn-toggle-autorotate');
+        const dot = document.getElementById('dot-autorotate');
+        btn.classList.toggle('bg-cyan-500/20', state.autoRotate);
+        btn.classList.toggle('border-cyan-500/40', state.autoRotate);
+        btn.classList.toggle('text-cyan-300', state.autoRotate);
+        btn.classList.toggle('bg-slate-900', !state.autoRotate);
+        btn.classList.toggle('border-slate-700', !state.autoRotate);
+        btn.classList.toggle('text-slate-300', !state.autoRotate);
+        dot.classList.toggle('bg-cyan-400', state.autoRotate);
+        dot.classList.toggle('bg-slate-500', !state.autoRotate);
+      });
+
+      // Camera Presets, Track Tip & Reset View
+      document.querySelectorAll('.cam-btn').forEach((btn) => {
+        btn.addEventListener('click', () => applyCameraPreset(btn.dataset.cam));
+      });
+
+      document.getElementById('btn-track-tip').addEventListener('click', () => {
+        state.trackTip = !state.trackTip;
+        document.getElementById('dot-track-tip').classList.toggle('bg-cyan-400', state.trackTip);
+        document.getElementById('dot-track-tip').classList.toggle('bg-slate-500', !state.trackTip);
+      });
+
+      document.getElementById('btn-reset-view').addEventListener('click', () => {
+        state.isSpinning = false;
+        state.isExtending = false;
+        state.trackTip = false;
+        updateSpinButtonUI();
+        updateSweepButtonUI();
+        document.getElementById('dot-track-tip').classList.replace('bg-cyan-400', 'bg-slate-500');
+        state.a = 1.0;
+        state.b = 10.0;
+        state.angleDeg = 0;
+        sliderA.value = 1.0;
+        inputA.value = '1.0';
+        sliderB2.value = 10.0;
+        sliderB4.value = 10.0;
+        inputB2.value = '10.0';
+        inputB4.value = '10.0';
+        sliderAngle.value = 0;
+        setStep(1);
+      });
+
+      // Presenter Mode Toggle
+      const sidePanel = document.getElementById('side-panel');
+      document.getElementById('btn-presenter-mode').addEventListener('click', () => {
+        state.presenterMode = !state.presenterMode;
+        sidePanel.classList.toggle('opacity-0', state.presenterMode);
+        sidePanel.classList.toggle('pointer-events-none', state.presenterMode);
+        sidePanel.classList.toggle('translate-x-8', state.presenterMode);
+        document.getElementById('icon-eye-off').classList.toggle('hidden', state.presenterMode);
+        document.getElementById('icon-eye-on').classList.toggle('hidden', !state.presenterMode);
+        document.getElementById('label-presenter-mode').textContent = state.presenterMode ? 'Show Builder' : 'Presenter Mode';
+      });
+
+      window.addEventListener('resize', () => {
+        const w = Math.max(1, container.clientWidth);
+        const h = Math.max(1, container.clientHeight);
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setSize(w, h);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        drawMiniChart();
+      });
+
+      // ==========================================
+      // 9. INITIALIZE & ANIMATION LOOP
+      // ==========================================
+      rebuildSceneGeometry();
+      updateDashboard();
+
+      let lastTime = performance.now();
+
+      function animate(now = performance.now()) {
+        requestAnimationFrame(animate);
+        const dt = Math.min(0.05, (now - lastTime) / 1000);
+        lastTime = now;
+
+        if (state.isSpinning) {
+          state.angleDeg += dt * 75;
+          if (state.angleDeg >= 360) {
+            state.angleDeg = 360;
+            state.isSpinning = false;
+            updateSpinButtonUI();
+          }
+          sliderAngle.value = state.angleDeg;
+          rebuildSceneGeometry();
+          updateDashboard();
+        }
+
+        if (state.isExtending) {
+          const nextB = state.b + dt * (8 + 0.25 * state.b);
+          if (nextB >= 150.0) {
+            setB(150.0);
+            state.isExtending = false;
+            updateSweepButtonUI();
+          } else {
+            setB(nextB);
+          }
+        }
+
+        if (state.trackTip) {
+          const rTip = visualRadius(state.b);
+          const dist = Math.max(1.6, rTip * 5.2);
+          controls.target.lerp(new THREE.Vector3(state.b, 0, 0), 0.08);
+          camera.position.lerp(new THREE.Vector3(state.b + dist * 0.45, dist * 0.45, dist * 1.3), 0.06);
+        } else if (cameraTween) {
+          cameraTween.t += 0.045;
+          const ease = 1 - Math.pow(1 - Math.min(1, cameraTween.t), 3);
+          camera.position.lerpVectors(cameraTween.startPos, cameraTween.endPos, ease);
+          controls.target.lerpVectors(cameraTween.startTarget, cameraTween.endTarget, ease);
+          if (cameraTween.t >= 1) cameraTween = null;
+        }
+
+        controls.update();
+        renderer.render(scene, camera);
+      }
+
+      animate();
+    });
+  </script>
+</body>
+</html>
